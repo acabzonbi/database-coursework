@@ -188,3 +188,33 @@ def test_update_rolls_back_when_payment_sync_fails(session, session_factory, mon
         assert fresh.scalars(select(Payment)).one().status == "pending"
     finally:
         fresh.close()
+
+
+# ======================= 3. DELETE =======================
+def test_delete_cancelled_order_cascades_to_payments(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+    svc.update_order_status(order_id, "cancelled")
+
+    assert svc.delete_cancelled_order(order_id) is True
+    session.expire_all()
+    assert session.get(Order, order_id) is None
+    assert session.query(Payment).filter_by(order_id=order_id).count() == 0
+
+
+def test_delete_non_cancelled_order_is_rejected(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+
+    with pytest.raises(ConflictError, match="Only cancelled"):
+        svc.delete_cancelled_order(order_id)
+    session.expire_all()
+    assert session.get(Order, order_id) is not None
+    assert session.query(Payment).filter_by(order_id=order_id).count() == 1
+
+
+def test_delete_unknown_order(session):
+    with pytest.raises(NotFoundError):
+        OrderService(session).delete_cancelled_order(777)

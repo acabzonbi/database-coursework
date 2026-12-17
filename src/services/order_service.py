@@ -1,4 +1,4 @@
-# Бізнес-логіка замовлень: транзакції, валідація, кінцевий автомат.
+# Бізнес-логіка замовлень: транзакції, валідація, машина станів.
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -39,8 +39,6 @@ def _payment_dict(payment: Payment) -> dict[str, Any]:
 
 
 class OrderService:
-    """Create / update / delete / query orders. Every write is one transaction."""
-
     def __init__(self, session: Session):
         self.session = session
         self.orders = OrderRepository(session)
@@ -165,9 +163,21 @@ class OrderService:
         }
 
     def _settle_payments(self, order_id: int, new_status: str, now: datetime) -> None:
-        """Cascade an order status change to its payments."""
         if new_status == "completed":
             self.orders.update_payment_status(order_id, "pending", "completed", paid_at=now)
         elif new_status == "cancelled":
             self.orders.update_payment_status(order_id, "pending", "failed")
             self.orders.update_payment_status(order_id, "completed", "refunded")
+
+    # ------------------------------------------------------------------
+    # 3. Delete scenario
+    # ------------------------------------------------------------------
+    def delete_cancelled_order(self, order_id: int) -> bool:
+        with self._transaction():
+            order = self.orders.get_for_update(order_id)
+            if order is None:
+                raise NotFoundError(f"Order {order_id} not found")
+            if order.status != "cancelled":
+                raise ConflictError("Only cancelled orders can be deleted")
+            self.orders.delete(order)
+        return True

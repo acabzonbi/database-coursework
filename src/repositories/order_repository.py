@@ -1,4 +1,4 @@
-# Шар доступу до даних для замовлень і платежів (тут без бізнес-правил).
+# Шар доступу до даних для замовлень і платежів (без бізнес-правил).
 from datetime import datetime
 
 from sqlalchemy import select, update
@@ -31,6 +31,9 @@ class OrderRepository:
 
     def add_payment(self, payment: Payment) -> None:
         self.session.add(payment)
+
+    def delete(self, order: Order) -> None:
+        self.session.delete(order)
 
     def update_payment_status(
         self,
