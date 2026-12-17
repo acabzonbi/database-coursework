@@ -1,4 +1,4 @@
-# Спільні допоміжні функції для інтеграційних тестів.
+# Спільні помічники для інтеграційних тестів.
 from decimal import Decimal
 
 from src.models import Car, Client, Driver
@@ -25,3 +25,11 @@ def create_order(service: OrderService, client, car, price="100.00", method="car
         client_id=client.client_id, car_id=car.car_id, pickup_address="Street 1",
         dropoff_address="Street 2", price=Decimal(price), payment_method=method,
     )
+
+
+def advance(service: OrderService, order_id: int, *statuses: str):
+    """Move an order through the given statuses (must follow the state machine)."""
+    result = None
+    for status in statuses:
+        result = service.update_order_status(order_id, status)
+    return result

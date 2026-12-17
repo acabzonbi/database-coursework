@@ -1,13 +1,13 @@
-# Бізнес-логіка для замовлень: транзакції, валідація, кінцевий автомат станів.
-
+# Бізнес-логіка замовлень: транзакції, валідація, кінцевий автомат.
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.exceptions import ConflictError, NotFoundError
+from src.exceptions import ConcurrentUpdateError, ConflictError, NotFoundError
 from src.models import Order, Payment
 from src.repositories import CarRepository, ClientRepository, OrderRepository
 from src.services import validators
@@ -110,3 +110,64 @@ class OrderService:
             self.session.flush()
 
         return {"order": _order_dict(order), "payment": _payment_dict(payment)}
+
+    # ------------------------------------------------------------------
+    # 2. Update scenario (pessimistic lock + optimistic expected status)
+    # ------------------------------------------------------------------
+    def update_order_status(
+        self,
+        order_id: int,
+        new_status: str,
+        expected_current_status: str | None = None,
+    ) -> dict[str, Any]:
+        """Move an order through its life cycle.
+
+        * the row is locked with SELECT ... FOR UPDATE, so two concurrent
+          updates are serialized and the second one sees the committed state;
+        * `expected_current_status` (optional) is an optimistic check: if the
+          status already changed, ConcurrentUpdateError is raised;
+        * the transition must be allowed by the state machine;
+        * related payments are updated in the same transaction.
+        """
+        validators.validate_status(new_status)
+        if expected_current_status is not None:
+            validators.validate_status(expected_current_status)
+
+        with self._transaction():
+            order = self.orders.get_for_update(order_id)
+            if order is None:
+                raise NotFoundError(f"Order {order_id} not found")
+
+            if expected_current_status is not None and order.status != expected_current_status:
+                raise ConcurrentUpdateError(
+                    f"Order status is '{order.status}', expected '{expected_current_status}' "
+                    "(concurrent update)"
+                )
+            validators.validate_transition(order.status, new_status)
+
+            now = datetime.now(timezone.utc)
+            order.status = new_status
+            if new_status == "completed":
+                order.completed_at = now
+            self.session.flush()
+
+            self._settle_payments(order.order_id, new_status, now)
+
+        return {
+            "order_id": order.order_id,
+            "status": order.status,
+            "completed_at": order.completed_at.isoformat() if order.completed_at else None,
+            "payments": [
+                {"payment_id": p.payment_id, "status": p.status,
+                 "paid_at": p.paid_at.isoformat() if p.paid_at else None}
+                for p in order.payments
+            ],
+        }
+
+    def _settle_payments(self, order_id: int, new_status: str, now: datetime) -> None:
+        """Cascade an order status change to its payments."""
+        if new_status == "completed":
+            self.orders.update_payment_status(order_id, "pending", "completed", paid_at=now)
+        elif new_status == "cancelled":
+            self.orders.update_payment_status(order_id, "pending", "failed")
+            self.orders.update_payment_status(order_id, "completed", "refunded")

@@ -3,10 +3,13 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from src.exceptions import ConflictError, NotFoundError, ValidationError
+from src.exceptions import (
+    ConcurrentUpdateError, ConflictError, InvalidTransitionError, NotFoundError, ValidationError,
+)
 from src.models import Order, Payment
+from src.repositories import OrderRepository
 from src.services.order_service import OrderService
-from tests.helpers import create_order, seed_basic
+from tests.helpers import advance, create_order, seed_basic
 
 
 def _count(session, model):
@@ -80,3 +83,108 @@ def test_create_order_rolls_back_when_payment_insert_fails(session, monkeypatch)
 
     assert _count(session, Order) == 0
     assert _count(session, Payment) == 0
+
+
+# ======================= 2. UPDATE =======================
+def test_update_full_lifecycle_updates_related_payment(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car, "200.00")["order"]["order_id"]
+
+    assert svc.update_order_status(order_id, "accepted", expected_current_status="pending")["status"] == "accepted"
+    assert svc.update_order_status(order_id, "in_progress")["status"] == "in_progress"
+    done = svc.update_order_status(order_id, "completed", expected_current_status="in_progress")
+
+    assert done["status"] == "completed"
+    assert done["completed_at"] is not None
+    assert [p["status"] for p in done["payments"]] == ["completed"]
+    assert done["payments"][0]["paid_at"] is not None
+
+
+def test_update_rejects_skipping_states(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+
+    with pytest.raises(InvalidTransitionError, match="from 'pending' to 'completed'"):
+        svc.update_order_status(order_id, "completed")
+    session.expire_all()
+    assert session.get(Order, order_id).status == "pending"
+
+
+@pytest.mark.parametrize("terminal, path", [
+    ("completed", ("accepted", "in_progress", "completed")),
+    ("cancelled", ("cancelled",)),
+])
+def test_update_rejects_changes_to_terminal_status(session, terminal, path):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+    advance(svc, order_id, *path)
+
+    with pytest.raises(InvalidTransitionError, match="terminal"):
+        svc.update_order_status(order_id, "accepted")
+    session.expire_all()
+    assert session.get(Order, order_id).status == terminal
+
+
+def test_update_optimistic_check_detects_changed_status(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+
+    with pytest.raises(ConcurrentUpdateError, match="concurrent update"):
+        svc.update_order_status(order_id, "accepted", expected_current_status="in_progress")
+
+
+def test_update_unknown_order(session):
+    with pytest.raises(NotFoundError):
+        OrderService(session).update_order_status(12345, "accepted")
+
+
+def test_update_invalid_status_value(session):
+    with pytest.raises(ValidationError, match="Invalid status"):
+        OrderService(session).update_order_status(1, "teleported")
+
+
+def test_cancel_marks_pending_payment_as_failed(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+
+    result = svc.update_order_status(order_id, "cancelled")
+    assert result["status"] == "cancelled"
+    assert [p["status"] for p in result["payments"]] == ["failed"]
+
+
+def test_cancel_refunds_already_paid_payment(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+    session.query(Payment).filter_by(order_id=order_id).update({"status": "completed"})
+    session.commit()
+
+    result = svc.update_order_status(order_id, "cancelled")
+    assert [p["status"] for p in result["payments"]] == ["refunded"]
+
+
+def test_update_rolls_back_when_payment_sync_fails(session, session_factory, monkeypatch):
+    """Status change is flushed before payments are updated; if the payment
+    update blows up, the status change must not survive."""
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    order_id = create_order(svc, client, car)["order"]["order_id"]
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("payment gateway down")
+
+    monkeypatch.setattr(OrderRepository, "update_payment_status", boom)
+    with pytest.raises(RuntimeError, match="gateway"):
+        svc.update_order_status(order_id, "cancelled")
+
+    fresh = session_factory()  # independent connection: only committed data is visible
+    try:
+        assert fresh.get(Order, order_id).status == "pending"
+        assert fresh.scalars(select(Payment)).one().status == "pending"
+    finally:
+        fresh.close()
