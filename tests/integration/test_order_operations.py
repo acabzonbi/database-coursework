@@ -218,3 +218,50 @@ def test_delete_non_cancelled_order_is_rejected(session):
 def test_delete_unknown_order(session):
     with pytest.raises(NotFoundError):
         OrderService(session).delete_cancelled_order(777)
+
+
+# ======================= 4. SIMPLE SELECTs =======================
+def test_get_orders_by_status_filters_sorts_and_paginates(session):
+    _, car, client = seed_basic(session)
+    svc = OrderService(session)
+    ids = [create_order(svc, client, car, price)["order"]["order_id"] for price in ("10", "20", "30")]
+    svc.update_order_status(ids[0], "accepted")  # one order is no longer pending
+
+    page1 = svc.get_orders_by_status("pending", limit=1, offset=0)
+    page2 = svc.get_orders_by_status("pending", limit=1, offset=1)
+    everything = svc.get_orders_by_status("pending")
+
+    assert [o["order_id"] for o in everything] == [ids[2], ids[1]]  # newest first
+    assert [o["order_id"] for o in page1] == [ids[2]]
+    assert [o["order_id"] for o in page2] == [ids[1]]
+    assert svc.get_orders_by_status("pending", limit=1, offset=5) == []
+    assert all(o["status"] == "pending" for o in everything)
+
+
+def test_get_orders_by_status_validates_arguments(session):
+    svc = OrderService(session)
+    with pytest.raises(ValidationError):
+        svc.get_orders_by_status("pending", limit=0)
+    with pytest.raises(ValidationError):
+        svc.get_orders_by_status("pending", offset=-1)
+    with pytest.raises(ValidationError):
+        svc.get_orders_by_status("nonsense")
+
+
+def test_get_client_orders_with_driver(session):
+    driver, car, client = seed_basic(session)
+    _, other_car, other_client = seed_basic(session, "2")
+    svc = OrderService(session)
+    create_order(svc, client, car, "90.00")
+    create_order(svc, other_client, other_car, "10.00")
+
+    rows = svc.get_client_orders_with_driver(client.client_id)
+    assert len(rows) == 1  # only this client's order
+    assert rows[0]["driver_name"] == driver.full_name
+    assert "Toyota Corolla" in rows[0]["car"]
+    assert rows[0]["price"] == 90.0
+
+
+def test_get_client_orders_for_client_without_orders(session):
+    _, _, client = seed_basic(session)
+    assert OrderService(session).get_client_orders_with_driver(client.client_id) == []

@@ -1,4 +1,4 @@
-# Бізнес-логіка замовлень: транзакції, валідація, машина станів.
+# Бізнес-логіка замовлень: транзакції, валідація, машина станів
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -170,7 +170,7 @@ class OrderService:
             self.orders.update_payment_status(order_id, "completed", "refunded")
 
     # ------------------------------------------------------------------
-    # 3. Delete scenario
+    # 3. Delete scenario (hard delete of a cancelled order)
     # ------------------------------------------------------------------
     def delete_cancelled_order(self, order_id: int) -> bool:
         with self._transaction():
@@ -181,3 +181,28 @@ class OrderService:
                 raise ConflictError("Only cancelled orders can be deleted")
             self.orders.delete(order)
         return True
+
+    # ------------------------------------------------------------------
+    # 4. Simple SELECT queries
+    # ------------------------------------------------------------------
+    def get_orders_by_status(self, status: str, limit: int = 20, offset: int = 0) -> list[dict]:
+#        Фільтрація + ORDER BY + LIMIT/OFFSET.
+        validators.validate_status(status)
+        validators.validate_pagination(limit, offset)
+        return [_order_dict(o) for o in self.orders.find_by_status(status, limit, offset)]
+
+    def get_client_orders_with_driver(self, client_id: int) -> list[dict]:
+#        JOIN замовлень -> автомобілів -> водіїв для одного клієнта
+        return [
+            {
+                "order_id": order.order_id,
+                "status": order.status,
+                "price": float(order.price),
+                "pickup": order.pickup_address,
+                "dropoff": order.dropoff_address,
+                "car": f"{car.brand} {car.model} ({car.plate_number})",
+                "driver_name": driver.full_name,
+                "driver_rating": driver.rating,
+            }
+            for order, car, driver in self.orders.find_by_client_with_driver(client_id)
+        ]
