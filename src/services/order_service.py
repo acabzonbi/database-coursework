@@ -1,4 +1,4 @@
-# Бізнес-логіка замовлень: транзакції, валідація, машина станів
+# Бізнес-логіка замовлень: транзакції, валідація та кінцевий автомат станів
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.exceptions import ConcurrentUpdateError, ConflictError, NotFoundError
+from src.exceptions import ConcurrentUpdateError, ConflictError, NotFoundError, ValidationError
 from src.models import Order, Payment
 from src.repositories import CarRepository, ClientRepository, OrderRepository
 from src.services import validators
@@ -39,6 +39,8 @@ def _payment_dict(payment: Payment) -> dict[str, Any]:
 
 
 class OrderService:
+#   Створення / оновлення / видалення / запити замовлень. Кожен запис - одна транзакція.
+
     def __init__(self, session: Session):
         self.session = session
         self.orders = OrderRepository(session)
@@ -62,9 +64,7 @@ class OrderService:
             self.session.rollback()
             raise
 
-    # ------------------------------------------------------------------
     # 1. Complex create scenario (Order + Payment in one transaction)
-    # ------------------------------------------------------------------
     def create_order_with_payment(
         self,
         client_id: int,
@@ -109,24 +109,13 @@ class OrderService:
 
         return {"order": _order_dict(order), "payment": _payment_dict(payment)}
 
-    # ------------------------------------------------------------------
     # 2. Update scenario (pessimistic lock + optimistic expected status)
-    # ------------------------------------------------------------------
     def update_order_status(
         self,
         order_id: int,
         new_status: str,
         expected_current_status: str | None = None,
     ) -> dict[str, Any]:
-        """Move an order through its life cycle.
-
-        * the row is locked with SELECT ... FOR UPDATE, so two concurrent
-          updates are serialized and the second one sees the committed state;
-        * `expected_current_status` (optional) is an optimistic check: if the
-          status already changed, ConcurrentUpdateError is raised;
-        * the transition must be allowed by the state machine;
-        * related payments are updated in the same transaction.
-        """
         validators.validate_status(new_status)
         if expected_current_status is not None:
             validators.validate_status(expected_current_status)
@@ -163,16 +152,16 @@ class OrderService:
         }
 
     def _settle_payments(self, order_id: int, new_status: str, now: datetime) -> None:
+        """Cascade an order status change to its payments."""
         if new_status == "completed":
             self.orders.update_payment_status(order_id, "pending", "completed", paid_at=now)
         elif new_status == "cancelled":
             self.orders.update_payment_status(order_id, "pending", "failed")
             self.orders.update_payment_status(order_id, "completed", "refunded")
 
-    # ------------------------------------------------------------------
     # 3. Delete scenario (hard delete of a cancelled order)
-    # ------------------------------------------------------------------
     def delete_cancelled_order(self, order_id: int) -> bool:
+        """Hard-delete a cancelled order; its payments go via ON DELETE CASCADE."""
         with self._transaction():
             order = self.orders.get_for_update(order_id)
             if order is None:
@@ -182,17 +171,15 @@ class OrderService:
             self.orders.delete(order)
         return True
 
-    # ------------------------------------------------------------------
     # 4. Simple SELECT queries
-    # ------------------------------------------------------------------
     def get_orders_by_status(self, status: str, limit: int = 20, offset: int = 0) -> list[dict]:
-#        Фільтрація + ORDER BY + LIMIT/OFFSET.
+        """Filter + ORDER BY + LIMIT/OFFSET."""
         validators.validate_status(status)
         validators.validate_pagination(limit, offset)
         return [_order_dict(o) for o in self.orders.find_by_status(status, limit, offset)]
 
     def get_client_orders_with_driver(self, client_id: int) -> list[dict]:
-#        JOIN замовлень -> автомобілів -> водіїв для одного клієнта
+        """JOIN orders -> cars -> drivers for one client."""
         return [
             {
                 "order_id": order.order_id,
@@ -205,4 +192,23 @@ class OrderService:
                 "driver_rating": driver.rating,
             }
             for order, car, driver in self.orders.find_by_client_with_driver(client_id)
+        ]
+
+    # 5. Analytical query
+    def get_driver_revenue_report(self, min_orders: int = 1) -> list[dict]:
+        """Revenue per driver: JOIN of 3 tables (drivers, cars, orders) +
+        COUNT/SUM/AVG + GROUP BY + HAVING (drivers with >= min_orders completed orders).
+        """
+        if not isinstance(min_orders, int) or min_orders < 1:
+            raise ValidationError("min_orders must be >= 1")
+        return [
+            {
+                "driver_id": r.driver_id,
+                "full_name": r.full_name,
+                "rating": r.rating,
+                "completed_orders": r.completed_orders,
+                "total_revenue": float(r.total_revenue) if r.total_revenue else 0.0,
+                "avg_order_price": round(float(r.avg_order_price), 2) if r.avg_order_price else 0.0,
+            }
+            for r in self.orders.driver_revenue(min_orders)
         ]

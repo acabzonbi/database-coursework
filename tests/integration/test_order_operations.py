@@ -265,3 +265,43 @@ def test_get_client_orders_with_driver(session):
 def test_get_client_orders_for_client_without_orders(session):
     _, _, client = seed_basic(session)
     assert OrderService(session).get_client_orders_with_driver(client.client_id) == []
+
+
+# ======================= 5. ANALYTICS =======================
+def _revenue_fixture(session):
+    d1, c1, client = seed_basic(session, "1")
+    d2, c2, _ = seed_basic(session, "2")
+    svc = OrderService(session)
+    for price in ("100", "200"):                      # driver 1: two completed
+        oid = create_order(svc, client, c1, price)["order"]["order_id"]
+        advance(svc, oid, "accepted", "in_progress", "completed")
+    oid = create_order(svc, client, c2, "50")["order"]["order_id"]   # driver 2: one completed
+    advance(svc, oid, "accepted", "in_progress", "completed")
+    create_order(svc, client, c1, "999")              # pending -> must be ignored
+    oid = create_order(svc, client, c2, "888")["order"]["order_id"]  # cancelled -> ignored
+    svc.update_order_status(oid, "cancelled")
+    return svc, d1, d2
+
+
+def test_driver_revenue_report_aggregates_only_completed_orders(session):
+    svc, d1, d2 = _revenue_fixture(session)
+    report = svc.get_driver_revenue_report(min_orders=1)
+
+    assert [r["driver_id"] for r in report] == [d1.driver_id, d2.driver_id]  # by revenue desc
+    assert report[0]["completed_orders"] == 2
+    assert report[0]["total_revenue"] == 300.0
+    assert report[0]["avg_order_price"] == 150.0
+    assert report[1]["total_revenue"] == 50.0
+
+
+def test_driver_revenue_report_having_filters_drivers(session):
+    svc, d1, _ = _revenue_fixture(session)
+    report = svc.get_driver_revenue_report(min_orders=2)
+    assert [r["driver_id"] for r in report] == [d1.driver_id]
+
+
+def test_driver_revenue_report_empty_and_invalid_input(session):
+    svc = OrderService(session)
+    assert svc.get_driver_revenue_report() == []
+    with pytest.raises(ValidationError):
+        svc.get_driver_revenue_report(min_orders=0)

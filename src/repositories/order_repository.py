@@ -1,7 +1,7 @@
-# Шар доступу до даних для замовлень і платежів (без бізнес-правил тут)
+# Шар доступу до даних для замовлень і платежів (без бізнес-правил)
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from src.models import Car, Driver, Order, Payment
@@ -51,7 +51,7 @@ class OrderRepository:
             .values(**values)
         )
 
-    # simple SELECTs
+    # simple SELECT
     def find_by_status(self, status: str, limit: int, offset: int) -> list[Order]:
         stmt = (
             select(Order)
@@ -69,5 +69,25 @@ class OrderRepository:
             .join(Driver, Car.driver_id == Driver.driver_id)
             .where(Order.client_id == client_id)
             .order_by(Order.created_at.desc(), Order.order_id.desc())
+        )
+        return self.session.execute(stmt).all()
+
+    # analytics
+    def driver_revenue(self, min_orders: int):
+        stmt = (
+            select(
+                Driver.driver_id,
+                Driver.full_name,
+                Driver.rating,
+                func.count(Order.order_id).label("completed_orders"),
+                func.sum(Order.price).label("total_revenue"),
+                func.avg(Order.price).label("avg_order_price"),
+            )
+            .join(Car, Driver.driver_id == Car.driver_id)
+            .join(Order, Car.car_id == Order.car_id)
+            .where(Order.status == "completed")
+            .group_by(Driver.driver_id, Driver.full_name, Driver.rating)
+            .having(func.count(Order.order_id) >= min_orders)
+            .order_by(func.sum(Order.price).desc())
         )
         return self.session.execute(stmt).all()
