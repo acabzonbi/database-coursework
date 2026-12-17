@@ -11,5 +11,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Default command when the image is run on its own: apply migrations and seed demo data
-CMD ["python", "-m", "src.init_db"]
+# Default command when the image is run on its own: the demo walk-through
+CMD ["python", "-m", "src.main", "demo"]
