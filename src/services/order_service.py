@@ -64,7 +64,7 @@ class OrderService:
             self.session.rollback()
             raise
 
-    # 1. Complex create scenario (Order + Payment in one transaction)
+    # 1. Складний сценарій створення (Замовлення + Оплата в одній транзакції)
     def create_order_with_payment(
         self,
         client_id: int,
@@ -74,11 +74,11 @@ class OrderService:
         price: Decimal,
         payment_method: str,
     ) -> dict[str, Any]:
-        """Validate input, check FK targets, insert Order + Payment atomically.
-
-        Any failure (validation, missing client/car, constraint violation)
-        rolls back everything - no order without payment is ever left behind.
-        """
+#        """Перевірити вхідні дані, перевірити наявність зовнішніх ключів і атомарно
+#        створити Замовлення та Оплату.
+#        Будь-яка помилка (валідація, відсутність клієнта/автомобіля,
+#        порушення обмежень) відкатує всі зміни - замовлення без оплати не залишиться.
+#        """
         validators.validate_order_input(pickup_address, dropoff_address, price, payment_method)
 
         with self._transaction():
@@ -109,7 +109,7 @@ class OrderService:
 
         return {"order": _order_dict(order), "payment": _payment_dict(payment)}
 
-    # 2. Update scenario (pessimistic lock + optimistic expected status)
+    # 2. Сценарій оновлення (песимістична блокування + оптимістичний очікуваний статус)
     def update_order_status(
         self,
         order_id: int,
@@ -152,16 +152,15 @@ class OrderService:
         }
 
     def _settle_payments(self, order_id: int, new_status: str, now: datetime) -> None:
-        """Cascade an order status change to its payments."""
+        # Каскадно поширювати зміну статусу замовлення на його платежі.
         if new_status == "completed":
             self.orders.update_payment_status(order_id, "pending", "completed", paid_at=now)
         elif new_status == "cancelled":
             self.orders.update_payment_status(order_id, "pending", "failed")
             self.orders.update_payment_status(order_id, "completed", "refunded")
 
-    # 3. Delete scenario (hard delete of a cancelled order)
+    # 3. Сценарій видалення (остаточне видалення скасованого замовлення)
     def delete_cancelled_order(self, order_id: int) -> bool:
-        """Hard-delete a cancelled order; its payments go via ON DELETE CASCADE."""
         with self._transaction():
             order = self.orders.get_for_update(order_id)
             if order is None:
@@ -171,15 +170,13 @@ class OrderService:
             self.orders.delete(order)
         return True
 
-    # 4. Simple SELECT queries
+    # 4. Simple SELECT запити
     def get_orders_by_status(self, status: str, limit: int = 20, offset: int = 0) -> list[dict]:
-        """Filter + ORDER BY + LIMIT/OFFSET."""
         validators.validate_status(status)
         validators.validate_pagination(limit, offset)
         return [_order_dict(o) for o in self.orders.find_by_status(status, limit, offset)]
 
     def get_client_orders_with_driver(self, client_id: int) -> list[dict]:
-        """JOIN orders -> cars -> drivers for one client."""
         return [
             {
                 "order_id": order.order_id,
@@ -194,11 +191,8 @@ class OrderService:
             for order, car, driver in self.orders.find_by_client_with_driver(client_id)
         ]
 
-    # 5. Analytical query
+    # 5. Аналітичні запити
     def get_driver_revenue_report(self, min_orders: int = 1) -> list[dict]:
-        """Revenue per driver: JOIN of 3 tables (drivers, cars, orders) +
-        COUNT/SUM/AVG + GROUP BY + HAVING (drivers with >= min_orders completed orders).
-        """
         if not isinstance(min_orders, int) or min_orders < 1:
             raise ValidationError("min_orders must be >= 1")
         return [

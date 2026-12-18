@@ -2,7 +2,7 @@
 
 ## Предметна область
 
-Система таксі / виклику поїздок. Клієнти створюють замовлення, які виконуються автомобілями, що належать водіям. Кожне замовлення має один або кілька платежів.
+Система таксі/виклику поїздок. Клієнти створюють замовлення, які виконуються автомобілями, що належать водіям. Кожне замовлення має один або кілька платежів.
 
 ## ER-діаграма
 
@@ -61,12 +61,12 @@ erDiagram
 
 Зберігає зареєстрованих водіїв.
 
-| Стовпець        | Тип          | Обмеження                | Опис                     |
-|-----------------|--------------|--------------------------|--------------------------|
-| driver_id       | SERIAL       | PRIMARY KEY              | Ідентифікатор водія      |
-| full_name       | VARCHAR(150) | NOT NULL                 | Повне ім'я               |
-| phone           | VARCHAR(20)  | NOT NULL, UNIQUE         | Номер телефону           |
-| license_number  | VARCHAR(50)  | NOT NULL, UNIQUE         | Номер водійського посвідчення |
+| Стовпець        | Тип          | Обмеження                         | Опис                     |
+|-----------------|--------------|-----------------------------------|--------------------------|
+| driver_id       | SERIAL       | PRIMARY KEY                       | Ідентифікатор водія      |
+| full_name       | VARCHAR(150) | NOT NULL                          | Повне ім'я               |
+| phone           | VARCHAR(20)  | NOT NULL, UNIQUE                  | Номер телефону           |
+| license_number  | VARCHAR(50)  | NOT NULL, UNIQUE                  | Номер водійського посвідчення |
 | rating          | FLOAT        | NOT NULL, DEFAULT 5.0, CHECK 0..5 | Середній рейтинг |
 
 Індекси: унікальні на phone, license_number.
@@ -96,7 +96,7 @@ erDiagram
 
 | Стовпець   | Тип          | Обмеження                | Опис             |
 |------------|--------------|--------------------------|------------------|
-| client_id  | SERIAL       | PRIMARY KEY              | Ідентифікатор клієнта |
+| client_id  | SERIAL       | PRIMARY KEY              | id клієнта       |
 | full_name  | VARCHAR(150) | NOT NULL                 | Повне ім'я       |
 | phone      | VARCHAR(20)  | NOT NULL, UNIQUE         | Телефон          |
 | email      | VARCHAR(150) | NOT NULL, UNIQUE         | Електронна пошта |
@@ -109,13 +109,13 @@ erDiagram
 
 | Стовпець         | Тип           | Обмеження                                        | Опис                   |
 |------------------|---------------|--------------------------------------------------|------------------------|
-| order_id         | SERIAL        | PRIMARY KEY                                      | Ідентифікатор замовлення |
+| order_id         | SERIAL        | PRIMARY KEY                                      | id замовлення          |
 | client_id        | INTEGER       | NOT NULL, FK - clients ON DELETE RESTRICT        | Клієнт                 |
 | car_id           | INTEGER       | NOT NULL, FK - cars ON DELETE RESTRICT           | Призначений автомобіль |
 | pickup_address   | VARCHAR(255)  | NOT NULL                                         | Місце посадки          |
 | dropoff_address  | VARCHAR(255)  | NOT NULL                                         | Місце висадки          |
 | status           | VARCHAR(30)   | NOT NULL, DEFAULT 'pending', CHECK (enum)        | Статус замовлення      |
-| price            | NUMERIC(10,2) | NOT NULL, CHECK ≥ 0                              | Вартість поїздки       |
+| price            | NUMERIC(10,2) | NOT NULL, CHECK >= 0                             | Вартість поїздки       |
 | created_at       | TIMESTAMP     | NOT NULL, DEFAULT now()                          | Час створення          |
 | completed_at     | TIMESTAMP     | NULL                                             | Час завершення         |
 
@@ -133,9 +133,9 @@ erDiagram
 
 | Стовпець    | Тип           | Обмеження                                        | Опис              |
 |-------------|---------------|--------------------------------------------------|-------------------|
-| payment_id  | SERIAL        | PRIMARY KEY                                      | Ідентифікатор платежу |
+| payment_id  | SERIAL        | PRIMARY KEY                                      | id платежу        |
 | order_id    | INTEGER       | NOT NULL, FK - orders ON DELETE CASCADE          | Пов'язане замовлення |
-| amount      | NUMERIC(10,2) | NOT NULL, CHECK >= 0                              | Сума              |
+| amount      | NUMERIC(10,2) | NOT NULL, CHECK >= 0                             | Сума              |
 | method      | VARCHAR(30)   | NOT NULL, CHECK (cash/card/online)               | Спосіб оплати     |
 | status      | VARCHAR(30)   | NOT NULL, DEFAULT 'pending', CHECK (enum)        | Статус платежу    |
 | paid_at     | TIMESTAMP     | NULL                                             | Час оплати        |

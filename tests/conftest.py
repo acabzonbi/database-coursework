@@ -1,8 +1,8 @@
-# Test fixtures.
+# Тестові фікстури.
 
-# Integration tests run against a SEPARATE database (`<name>_test`, created on
-# demand and rebuilt from migrations/*.sql), so your dev/demo data in the main
-# database is never touched. Unit tests do not need the database at all.
+# Інтеграційні тести запускаються проти ОКРЕМОЇ бази даних (`<name>_test`, яка
+# створюється за потреби та перебудовується з migrations/*.sql), тому демонстраційні
+# дані у головній базі даних не змінюються. Для модульних тестів база даних не потрібна.
 
 import os
 
@@ -25,7 +25,7 @@ def _test_url():
 @pytest.fixture(scope="session")
 def test_engine():
     url = _test_url()
-    # Safety net: never wipe anything that is not clearly a test database.
+    # Захисний механізм: ніколи не очищати базу, яка явно не є тестовою.
     assert url.database.endswith("_test"), f"Refusing to use non-test DB: {url.database}"
 
     admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
@@ -38,7 +38,7 @@ def test_engine():
     admin.dispose()
 
     engine = create_engine(url)
-    with engine.begin() as conn:  # fresh schema built from the real migrations
+    with engine.begin() as conn:  # свіжу схему створено на основі реальних міграцій
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
     apply_migrations(engine)

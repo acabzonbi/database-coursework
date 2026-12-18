@@ -1,4 +1,4 @@
-#Для тестування обмежень на рівні бази даних: PK/FK/UNIQUE/CHECK та поведінки ON DELETE.
+# Для тестування обмежень на рівні бази даних: PK/FK/UNIQUE/CHECK та поведінки ON DELETE.
 
 import pytest
 from sqlalchemy import delete, select

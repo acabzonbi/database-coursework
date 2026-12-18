@@ -41,7 +41,7 @@ def test_legacy_database_without_migration_history_is_adopted(test_engine):
 
     reset()
     try:
-        with test_engine.begin() as conn:  # legacy state: tables + one index, no history
+        with test_engine.begin() as conn:  # застарілий стан: таблиці + один індекс, без історії
             conn.exec_driver_sql((MIGRATIONS_DIR / "001_initial_schema.sql").read_text(encoding="utf-8"))
             conn.execute(text("CREATE INDEX idx_orders_status ON orders (status)"))
 
@@ -52,4 +52,4 @@ def test_legacy_database_without_migration_history_is_adopted(test_engine):
         assert {i["name"] for i in inspect(test_engine).get_indexes("payments")} == {"idx_payments_order_id"}
     finally:
         reset()
-        apply_migrations(test_engine)  # restore the normal schema for the other tests
+        apply_migrations(test_engine)  # відновити нормальну схему для інших тестів

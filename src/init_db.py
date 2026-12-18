@@ -1,5 +1,5 @@
-# Apply migrations and seed demo data.
-# Usage: python -m src.init_db
+# Застосовує міграції та додає демонстраційні дані.
+# Використання: python -m src.init_db
 
 from datetime import datetime, timezone
 from decimal import Decimal

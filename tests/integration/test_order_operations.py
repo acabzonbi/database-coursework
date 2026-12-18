@@ -17,7 +17,7 @@ def _count(session, model):
     return len(session.scalars(select(model)).all())
 
 
-# ======================= 1. CREATE =======================
+# 1. CREATE
 def test_create_order_with_payment(session):
     _, car, client = seed_basic(session)
     result = OrderService(session).create_order_with_payment(
@@ -85,7 +85,7 @@ def test_create_order_rolls_back_when_payment_insert_fails(session, monkeypatch)
     assert _count(session, Payment) == 0
 
 
-# ======================= 2. UPDATE =======================
+# 2. UPDATE
 def test_update_full_lifecycle_updates_related_payment(session):
     _, car, client = seed_basic(session)
     svc = OrderService(session)
@@ -190,7 +190,7 @@ def test_update_rolls_back_when_payment_sync_fails(session, session_factory, mon
         fresh.close()
 
 
-# ======================= 3. DELETE =======================
+# 3. DELETE
 def test_delete_cancelled_order_cascades_to_payments(session):
     _, car, client = seed_basic(session)
     svc = OrderService(session)
@@ -220,7 +220,7 @@ def test_delete_unknown_order(session):
         OrderService(session).delete_cancelled_order(777)
 
 
-# ======================= 4. SIMPLE SELECTs =======================
+# 4. SIMPLE SELECTs
 def test_get_orders_by_status_filters_sorts_and_paginates(session):
     _, car, client = seed_basic(session)
     svc = OrderService(session)
@@ -267,7 +267,7 @@ def test_get_client_orders_for_client_without_orders(session):
     assert OrderService(session).get_client_orders_with_driver(client.client_id) == []
 
 
-# ======================= 5. ANALYTICS =======================
+# 5. ANALYTICS
 def _revenue_fixture(session):
     d1, c1, client = seed_basic(session, "1")
     d2, c2, _ = seed_basic(session, "2")
@@ -277,8 +277,8 @@ def _revenue_fixture(session):
         advance(svc, oid, "accepted", "in_progress", "completed")
     oid = create_order(svc, client, c2, "50")["order"]["order_id"]   # driver 2: one completed
     advance(svc, oid, "accepted", "in_progress", "completed")
-    create_order(svc, client, c1, "999")              # pending -> must be ignored
-    oid = create_order(svc, client, c2, "888")["order"]["order_id"]  # cancelled -> ignored
+    create_order(svc, client, c1, "999")              # pending - must be ignored
+    oid = create_order(svc, client, c2, "888")["order"]["order_id"]  # cancelled - ignored
     svc.update_order_status(oid, "cancelled")
     return svc, d1, d2
 

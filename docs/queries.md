@@ -27,7 +27,7 @@ ORDER BY total_revenue DESC;
 ```
 
 **Пояснення:**
-- З'єднує 3 таблиці: `drivers` → `cars` → `orders` (водій може володіти кількома автомобілями; дохід підсумовується за всіма).
+- З'єднує 3 таблиці: `drivers` - `cars` - `orders` (водій може володіти кількома автомобілями; дохід підсумовується за всіма).
 - `WHERE` залишає лише завершені замовлення, тому поїздки, що очікують, виконуються або скасовані, не враховуються.
 - Агрегує за допомогою `COUNT`, `SUM`, `AVG` із групуванням за атрибутами водія.
 - `HAVING` відбирає водіїв за мінімальною кількістю завершених замовлень (тут потрібен саме `HAVING`, а не `WHERE`, бо фільтрація відбувається за агрегатним значенням).
@@ -40,7 +40,7 @@ ORDER BY total_revenue DESC;
 | 1         | Ivan Petrenko   | 4.8    | 3                | 750.00        | 250.00          |
 | 2         | Olena Kovalenko | 4.5    | 2                | 215.00        | 107.50          |
 
-**Результат при `min_orders = 3`** (HAVING відсіює Olena):
+**Результат при `min_orders = 3`**:
 
 | driver_id | full_name     | rating | completed_orders | total_revenue | avg_order_price |
 |-----------|---------------|--------|------------------|---------------|-----------------|
@@ -95,3 +95,6 @@ ORDER BY o.created_at DESC, o.order_id DESC;
 | 7        | cancelled | 200.00 | Renault Logan (CC2222DD) | Petro Bondar   |
 | 2        | completed | 180.00 | Honda Civic (AA5678CC)   | Ivan Petrenko  |
 | 1        | completed | 350.00 | Toyota Camry (AA1234BB)  | Ivan Petrenko  |
+
+
+

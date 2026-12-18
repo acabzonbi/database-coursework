@@ -6,7 +6,7 @@ from src.services.order_service import OrderService
 
 
 def seed_basic(session, suffix: str = "1"):
-    """Insert one driver, one car, one client. `suffix` keeps unique fields distinct."""
+    # Додає одного водія, автомобіль і клієнта. `suffix` зберігає унікальність полів.
     driver = Driver(full_name=f"Test Driver {suffix}", phone=f"+38050000000{suffix}",
                     license_number=f"TEST00{suffix}", rating=4.7)
     session.add(driver)
@@ -28,7 +28,7 @@ def create_order(service: OrderService, client, car, price="100.00", method="car
 
 
 def advance(service: OrderService, order_id: int, *statuses: str):
-    """Move an order through the given statuses (must follow the state machine)."""
+    # Переводить замовлення через задані статуси (мають відповідати машині станів).
     result = None
     for status in statuses:
         result = service.update_order_status(order_id, status)

@@ -1,6 +1,6 @@
 #  Невеликий CLI для перевірки сервісного шару.
 #
-#  python -m src.main demo                 # створення -> оновлення -> перегляд звіту
+#  python -m src.main demo                 # створення - оновлення - перегляд звіту
 #  python -m src.main orders --status pending [--limit 20 --offset 0]
 #  python -m src.main report [--min-orders 1]
 

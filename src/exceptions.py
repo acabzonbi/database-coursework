@@ -1,25 +1,25 @@
-"""Domain-level errors raised by the service layer."""
+"""Помилки рівня предметної області, що виникають у шарі сервісів."""
 
 
 class ServiceError(Exception):
-    """Base class for every business-logic error."""
+    """Базовий клас для всіх помилок бізнес-логіки."""
 
 
 class ValidationError(ServiceError):
-    """Input data is invalid (checked before touching the database)."""
+    """Вхідні дані некоректні (перевіряються до звернення до бази даних)."""
 
 
 class NotFoundError(ServiceError):
-    """Referenced entity does not exist."""
+    """Вказана сутність не існує."""
 
 
 class ConflictError(ServiceError):
-    """Operation conflicts with the current state or violates a DB constraint."""
+    """Операція конфліктує з поточним станом або порушує обмеження бази даних."""
 
 
 class InvalidTransitionError(ConflictError):
-    """Order status transition is not allowed."""
+    """Зміна статусу замовлення не дозволена."""
 
 
 class ConcurrentUpdateError(ConflictError):
-    """Entity was changed by someone else since the caller last read it."""
+    """Інший користувач змінив сутність після того, як її востаннє читав викликач."""
